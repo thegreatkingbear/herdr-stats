@@ -38,8 +38,10 @@ Then, in your layout (`~/.config/herdr-app/layouts/<name>.json`):
 1. Point the spaces block at the fork: `"content": { "mod": "spaces-sidebar-stats" }`.
 2. Add the collector anywhere, e.g. in the sidebar column:
    `{ "id": "machine-stats", "type": "block", "size": { "px": 0 }, "content": { "mod": "machine-stats", "props": { "headless": true } } }`
-3. Optional on/off switch in Settings > Look:
-   `"machine_stats": { "kind": "switch", "label": "Machine stats", "default": true }` under the root `options`.
+3. Optional, under the root `options`, shown in Settings > Look:
+   - on/off: `"machine_stats": { "kind": "switch", "label": "Machine stats", "default": true }`
+   - refresh rate (seconds; wins over the `interval` prop, applies without a restart):
+     `"stats_interval": { "kind": "choice", "label": "Stats refresh", "default": "5", "choices": [{ "value": "2", "label": "2s" }, { "value": "5", "label": "5s" }, { "value": "10", "label": "10s" }, { "value": "30", "label": "30s" }] }`
 
 For another layout or skin without the fork, skip step 1 and give the `machine-stats` block a real
 size without `headless`: it draws all machines itself.

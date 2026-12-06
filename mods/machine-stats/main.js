@@ -4,14 +4,15 @@
 //
 // Props:
 //   headless: true   collect only, draw nothing (a 0 px block in a layout whose sidebar draws them)
-//   interval: ms     how often to read (default 5000, at least 2000)
+//   interval: ms     how often to read (default 5000, at least 2000); the layout's
+//                    "stats_interval" option (seconds, Settings > Look) wins over it
 //   compact: true    smaller type in the standalone panel
 //
 // Without `headless` it draws its own panel (machine name + row each), for any layout.
 // Only one copy collects at a time: the others see a fresh `by` and just draw.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { machines, shared, setShared, theme, props, window, checking } from "herdr";
+import { machines, shared, setShared, theme, props, window, checking, layoutOptions } from "herdr";
 import { collect } from "./collect.js";
 import { statsRow, STATS_KEY } from "./row.js";
 
@@ -20,21 +21,31 @@ export default class MachineStats extends View {
     this.id = `c${Math.random().toString(36).slice(2, 10)}`;
     this.os = new Map();
     this.busy = false;
-    this.interval = Math.max(2000, Number(p?.interval) || 5000);
+    this.last = 0;
+    this.fallback = Math.max(2000, Number(p?.interval) || 5000);
     if (checking()) return;
     this.tick(cx);
-    cx.timer.every(this.interval, (cx) => this.tick(cx));
+    // Timers can't be changed once started, so check each second and read when the
+    // interval (which the layout option can change at any time) has passed.
+    cx.timer.every(1000, (cx) => { if (Date.now() - this.last >= this.interval() - 250) this.tick(cx); });
+  }
+
+  // The layout's "stats_interval" option (seconds) if it has one, else the `interval` prop.
+  interval() {
+    const sec = Number(layoutOptions()?.stats_interval);
+    return sec > 0 ? Math.max(2000, sec * 1000) : this.fallback;
   }
 
   // Another copy collected lately: leave it to that one.
   someoneElse() {
     const cur = shared(STATS_KEY);
-    return cur && cur.by && cur.by !== this.id && Date.now() - (cur.at ?? 0) < this.interval * 3;
+    return cur && cur.by && cur.by !== this.id && Date.now() - (cur.at ?? 0) < this.interval() * 3;
   }
 
   tick(cx) {
     if (this.busy || window()?.visible === false || this.someoneElse()) return;
     this.busy = true;
+    this.last = Date.now();
     cx.spawn(async (cx) => {
       try {
         const names = [null, ...machines().filter((m) => m.name && m.layout !== "unavailable").map((m) => m.name)];

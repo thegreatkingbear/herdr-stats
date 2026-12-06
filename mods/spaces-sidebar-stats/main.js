@@ -29,6 +29,8 @@ import Menu, { naming, openMenu } from "./menu.js";
 import Naming from "./naming.js";
 import * as names from "./names.js";
 import { PALETTE, DEFAULT_COLOR, lettersOn, markFill } from "./colors.js";
+// Machine stats: the machine-stats mod collects, this draws its row under each machine header.
+import { statsRow, STATS_KEY } from "./stats-row.js";
 
 const MOD = "spaces-sidebar-stats";
 const machineOf = model.machineOf;
@@ -769,11 +771,16 @@ export default class Spaces extends View {
         || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
+    // Machine stats: off in the rail and when the layout's "machine_stats" option is off.
+    const showStats = !collapsed && layoutOptions().machine_stats !== false;
+    const statsFor = m => showStats ? [statsRow(shared(STATS_KEY)?.machines?.[m ?? ""], t, { id: m ?? "local" })] : [];
     if (!remote.length) {
       const all = this.section(top, t, collapsed);
-      if (loading(null) && !all.length) return [loadingRow(null)];
-      this.activeAt = all.findIndex(p => p.reveal);
-      return all.map(p => p.el);
+      const stats = statsFor(null);
+      if (loading(null) && !all.length) return [...stats, loadingRow(null)];
+      const at = all.findIndex(p => p.reveal);
+      this.activeAt = at >= 0 ? at + stats.length : -1;
+      return [...stats, ...all.map(p => p.el)];
     }
     const machineNames = [null, ...remote];
     return machineNames.flatMap((m) => {
@@ -833,9 +840,10 @@ export default class Spaces extends View {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(p => p.el) : [loading(m) ? loadingRow(m) : cell(empty)])];
+      const stats = connected && !rebuilt && !login ? statsFor(m) : [];
+      const items = [cell(head), ...guidance, ...stats, ...(folded ? [] : mine.length ? mine.map(p => p.el) : [loading(m) ? loadingRow(m) : cell(empty)])];
       const first = folded ? -1 : mine.findIndex(p => p.reveal);
-      if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
+      if (first >= 0) this.activeAt = before + 1 + guidance.length + stats.length + first;
       before += items.length;
       return items;
     });

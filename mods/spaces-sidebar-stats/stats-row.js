@@ -35,7 +35,11 @@ function tooltipOf(s) {
     `CPU ${pct(s.cpu)} · GPU ${pct(s.gpu)} · RAM ${pct(s.ram)} · disk ${pct(s.disk)}`,
   ];
   if (s.temp != null) lines.push(`${Math.round(s.temp)}°C (${s.tempFrom})`);
-  if (s.watts != null) lines.push(`${s.watts.toFixed(1)} W (${s.wattsFrom})`);
+  if (s.watts != null) {
+    lines.push(`${s.watts.toFixed(1)} W (${s.wattsFrom})`);
+    // Its parts, each on its own line: "  CPU 60.1 W" / "  GPU 24.9 W".
+    for (const [name, w] of [["CPU", s.cpuW], ["GPU", s.gpuW]]) if (w != null) lines.push(`  ${name} ${w.toFixed(1)} W`);
+  }
   if (s.error) lines.push(`last read failed: ${s.error}`);
   if (s.at) lines.push(`updated ${Math.max(0, Math.round((Date.now() - s.at) / 1000))}s ago`);
   return lines.join("\n");

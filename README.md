@@ -22,10 +22,10 @@ macOS, Linux and Windows.
 |---|---|---|---|---|---|---|
 | macOS | macmon* | macmon* | macmon* | `df` data volume | macmon (CPU avg) | macmon (system) |
 | Linux | `/proc/stat` | `nvidia-smi` | `/proc/meminfo` | `df /` | hwmon / thermal zone, else GPU | RAPL + GPU |
-| Windows | CIM | `nvidia-smi` | CIM | system drive | ACPI zone (admin), else GPU | GPU draw |
+| Windows | CIM | `nvidia-smi` | CIM | system drive | ACPI zone (admin), else GPU | CPU package (Intel RAPL "Energy Meter" counter) + GPU draw |
 
 \* `brew install macmon` (sudo-less). Without it: `top`, `ioreg`, `vm_stat`, and no temp/W.
-Hover a row for details and what each number is measured from.
+Hover a row for details and what each number is measured from, including power split into CPU and GPU where the machine reports them. CPU+GPU is not wall power: board, RAM, drives, fans and PSU loss come on top.
 
 ## Install
 

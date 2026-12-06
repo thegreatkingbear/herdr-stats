@@ -1,5 +1,6 @@
 // Reads one machine's vitals and returns them normalized:
-//   { os, cpu, gpu, ram, disk, temp, watts, tempFrom, wattsFrom, at }
+//   { os, cpu, gpu, ram, disk, temp, watts, tempFrom, wattsFrom, cpuW, gpuW, at }
+// `watts` is the headline number; `cpuW` / `gpuW` are its parts where the machine reports them.
 // Percentages are 0..100, temp in °C, watts in W; anything a machine can't tell is null.
 //
 // macOS and Linux answer one POSIX sh script (key=value lines). Windows answers one PowerShell
@@ -54,7 +55,8 @@ fi
 `;
 
 // One JSON line. CPU temperature needs admin rights on most PCs (MSAcpi_ThermalZoneTemperature);
-// when it's missing, the NVIDIA GPU's temperature stands in, and power is the GPU's draw.
+// when it's missing, the NVIDIA GPU's temperature stands in. Power is CPU package (Intel RAPL,
+// Windows' "Energy Meter" counter in mW, no admin; takes ~1 s to sample) plus the GPU's draw.
 const PS = String.raw`
 $ErrorActionPreference='SilentlyContinue'
 $o=@{os='windows'}
@@ -65,6 +67,8 @@ $d=Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'"
 $o.disk=[math]::Round(100*(1-$d.FreeSpace/$d.Size),1)
 $n=& nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits 2>$null
 if($n){$p=($n|Select-Object -First 1).Split(',')|%{$_.Trim()};$o.gpu=[double]$p[0];$o.gpu_temp=[double]$p[1];$o.gpu_power=[double]$p[2]}
+$e=(Get-Counter '\Energy Meter(RAPL_Package0_PKG)\Power' -ErrorAction SilentlyContinue).CounterSamples
+if($e){$o.cpu_power=[math]::Round($e[0].CookedValue/1000,1)}
 $t=Get-CimInstance -Namespace root/wmi MSAcpi_ThermalZoneTemperature
 if($t){$o.cpu_temp=[math]::Round(($t|Measure-Object CurrentTemperature -Maximum).Maximum/10-273.15,1)}
 $o|ConvertTo-Json -Compress
@@ -76,6 +80,13 @@ const num = (v) => {
 };
 const first = (...pairs) => pairs.find(([v]) => v != null) ?? [null, null];
 
+// Power from its parts: [sum, what it counts], e.g. [85.2, "CPU+GPU"]; [null, null] with neither.
+function parts(cpuW, gpuW) {
+  const named = [[cpuW, "CPU"], [gpuW, "GPU"]].filter(([v]) => v != null);
+  if (!named.length) return [null, null];
+  return [named.reduce((a, [v]) => a + v, 0), named.map(([, n]) => n).join("+")];
+}
+
 function fromSh(text) {
   const kv = {};
   for (const line of text.split(/\r?\n/)) {
@@ -85,8 +96,9 @@ function fromSh(text) {
   if (kv.os === "windows") return { os: "windows" };
   const out = { os: kv.os ?? "unknown", cpu: num(kv.cpu), gpu: num(kv.gpu), ram: num(kv.ram), disk: num(kv.disk) };
   let temp = first([num(kv.cpu_temp), "CPU"], [num(kv.zone_temp), "CPU"], [num(kv.gpu_temp), "GPU"]);
-  const power = [num(kv.cpu_power), num(kv.gpu_power)].filter((v) => v != null);
-  let watts = power.length ? [power.reduce((a, b) => a + b, 0), num(kv.cpu_power) != null && num(kv.gpu_power) != null ? "CPU+GPU" : num(kv.cpu_power) != null ? "CPU" : "GPU"] : [null, null];
+  out.cpuW = num(kv.cpu_power);
+  out.gpuW = num(kv.gpu_power);
+  let watts = parts(out.cpuW, out.gpuW);
   if (kv.macmon) {
     try {
       const j = JSON.parse(kv.macmon);
@@ -95,6 +107,8 @@ function fromSh(text) {
       if (j.memory?.ram_total) out.ram = (100 * j.memory.ram_usage) / j.memory.ram_total;
       temp = first([num(j.temp?.cpu_temp_avg), "CPU"], [num(j.temp?.gpu_temp_avg), "GPU"]);
       watts = first([num(j.sys_power), "system"], [num(j.all_power), "chip"]);
+      out.cpuW = num(j.cpu_power);
+      out.gpuW = num(j.gpu_power);
     } catch { /* a cut line: keep the fallbacks */ }
   }
   out.temp = temp[0]; out.tempFrom = temp[1];
@@ -105,10 +119,12 @@ function fromSh(text) {
 function fromPs(text) {
   const j = JSON.parse(text.trim().split(/\r?\n/).pop());
   const temp = first([num(j.cpu_temp), "CPU"], [num(j.gpu_temp), "GPU"]);
+  const cpuW = num(j.cpu_power), gpuW = num(j.gpu_power);
+  const watts = parts(cpuW, gpuW);
   return {
     os: "windows", cpu: num(j.cpu), gpu: num(j.gpu), ram: num(j.ram), disk: num(j.disk),
     temp: temp[0], tempFrom: temp[1],
-    watts: num(j.gpu_power), wattsFrom: num(j.gpu_power) != null ? "GPU" : null,
+    watts: watts[0], wattsFrom: watts[1], cpuW, gpuW,
   };
 }
 

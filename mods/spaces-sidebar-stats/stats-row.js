@@ -46,7 +46,9 @@ function tooltipOf(s) {
  * Options: `id` (unique per row), `compact` (smaller type), `px` (side padding).
  */
 export function statsRow(s, t, { id = "local", compact = false, px = 8 } = {}) {
-  const size = compact ? { label: 9, value: 13, side: 10.5 } : { label: 9.5, value: 15, side: 11.5 };
+  // The machine header's type size (11): every line here matches it, so the columns'
+  // two lines and the right column's two lines (watts, temp) sit on the same rows.
+  const size = compact ? { label: 10, value: 10, side: 10 } : { label: 11, value: 11, side: 11 };
   if (!s || (s.cpu == null && s.ram == null)) {
     return h_flex().id(`stats-${id}`).flex_none().px(px).py(4).text_size(10.5).text_color(t.dim)
       .when(Boolean(s?.error), (el) => el.tooltip(s.error))
@@ -54,13 +56,13 @@ export function statsRow(s, t, { id = "local", compact = false, px = 8 } = {}) {
   }
   const stale = s.error || (s.at && Date.now() - s.at > STALE_MS);
   const c = (v) => (stale ? t.dim : load(v, t));
-  return h_flex().id(`stats-${id}`).flex_none().px(px).pt(2).pb(6).gap(6).items_end()
+  return h_flex().id(`stats-${id}`).flex_none().px(px).pt(1).pb(5).gap(6).items_start()
     .tooltip(tooltipOf(s))
     .child(col("CPU", pct(s.cpu), c(s.cpu), t, size))
     .child(col("GPU", pct(s.gpu), c(s.gpu), t, size))
     .child(col("RAM", pct(s.ram), c(s.ram), t, size))
     .child(col("SSD", pct(s.disk), stale ? t.dim : t.foreground, t, size))
-    .child(v_flex().flex_none().items_end().gap(0).text_size(size.side).text_color(stale ? t.dim : t.foreground)
+    .child(v_flex().flex_none().items_end().gap(0).text_size(size.side).font_semibold().text_color(stale ? t.dim : t.foreground)
       .child(div().child(s.watts == null ? "–W" : `${Math.round(s.watts)}W`))
       .child(div().child(s.temp == null ? "–°" : `${Math.round(s.temp)}°`)));
 }

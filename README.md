@@ -45,3 +45,9 @@ Then, in your layout (`~/.config/herdr-app/layouts/<name>.json`):
 
 For another layout or skin without the fork, skip step 1 and give the `machine-stats` block a real
 size without `headless`: it draws all machines itself.
+
+## License
+
+Apache License 2.0 (see `LICENSE`). `mods/spaces-sidebar-stats` is a modified copy of
+[Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools)' `spaces-sidebar`,
+itself derived from [Herdr](https://herdr.dev)'s `spaces` mod; `NOTICE` lists what changed.

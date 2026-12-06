@@ -1,0 +1,21 @@
+herdr-stats
+Copyright 2026 Mookyung Kwak
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository includes files derived from Herdr Power Tools
+(https://github.com/stefanoginella/herdr-powertools, Copyright 2026 Stefano Ginella),
+which is licensed under the Apache License, Version 2.0, and which in turn derives
+them from Herdr (https://herdr.dev), also licensed under the Apache License, Version 2.0:
+
+- mods/spaces-sidebar-stats/ is a copy of Power Tools' `spaces-sidebar` mod, itself a
+  modified copy of Herdr's `spaces` mod (version 0.1.20) with parts of `sheet-side`
+  (version 0.1.20). Changes made here:
+  - main.js, menu.js and mod.json: the mod is renamed `spaces-sidebar-stats` (its own
+    overlay, icon and palette command names).
+  - main.js: a row of machine stats under each machine header, and at the top when only
+    this computer is shown, read from the `machine-stats` shared state.
+  - stats-row.js is added (a copy of mods/machine-stats/row.js).
+  The other files are unmodified copies.
+
+mods/machine-stats/ and install.sh are original to this repository.

@@ -1,3 +1,4 @@
+// Modified by herdr-stats from Herdr Power Tools' spaces-sidebar (Apache-2.0): see NOTICE.
 // The sidebar's right-click menus, opened as a popup with props { menu, target, keys }:
 //   "space":  Herdr's own space items (its Color row, too: sheet-side's six swatches, through Left,
 //             Right and Enter as well), opening its project in an editor, starting and stopping its

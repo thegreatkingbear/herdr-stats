@@ -6,15 +6,27 @@ macOS, Linux and Windows.
 
 ## Mods
 
-- `mods/machine-stats`: the collector. Every 5 s it reads each machine through `exec(..., {on})`
-  and publishes the numbers to shared state `machine-stats`
-  (`{ by, at, machines: { "": {...}, "<machine>": {...} } }`). Only one copy collects at a time.
-  Props: `headless` (collect only), `interval` (ms), `compact`. Without `headless` it draws its
+- `mods/machine-stats`: the collector. It reads each machine through `exec(..., {on})` and
+  publishes the numbers to shared state `machine-stats` (`{ machines: { "": {...}, "<machine>": {...} } }`).
+  Props: `headless` (collect only), `interval` (seconds), `compact`. Without `headless` it draws its
   own panel, so it can be dropped into **any** layout as a block.
 - `mods/spaces-sidebar-stats`: a fork of herdr-powertools' `spaces-sidebar` that draws the stats
-  row under each machine header (and at the top when only this computer exists). The fork's only
-  changes beyond the rename are in `main.js` (search for `Machine stats`), plus `stats-row.js`,
-  a copy of `machine-stats/row.js` (mods can't import across folders; `install.sh` re-copies it).
+  row under each machine header (and, with only this computer, under a "This computer" label of
+  its own). Beyond the rename, its changes are in `main.js` (search for `Machine stats`), plus
+  `stats-row.js`, a copy of `machine-stats/row.js` (mods can't import across folders; `install.sh`
+  re-copies it).
+
+## What it costs
+
+- One copy collects. Nothing is read while the **Machine stats** switch is off or while Herdr
+  isn't the active window.
+- Every 10 s by default (**Stats refresh**: 10 / 30 / 60 s). Each machine on its own schedule:
+  a slow one holds no other row back, and one that keeps failing is asked less often (up to 5 min).
+- A machine's OS is decided once, then it gets only that OS's commands.
+- Shared state is written only when a number as drawn changes (every write redraws every mod).
+- Per read: macOS with macmon ~0.07 s of CPU (without it, `iostat`/`ioreg`/`vm_stat`, ~0);
+  Windows ~0.3 s (`typeperf`) + ~0.05 s (`nvidia-smi`), plus one PowerShell start per session
+  for the RAM size and system drive; Linux a 1 s `/proc/stat` sample, ~0.
 
 ## Where the numbers come from
 
@@ -22,15 +34,24 @@ macOS, Linux and Windows.
 |---|---|---|---|---|---|---|
 | macOS | macmon* | macmon* | macmon* | `df` data volume | macmon (CPU avg) | macmon (system) |
 | Linux | `/proc/stat` | `nvidia-smi` | `/proc/meminfo` | `df /` | hwmon / thermal zone, else GPU | RAPL + GPU |
-| Windows | CIM | `nvidia-smi` | CIM | system drive | ACPI zone (admin), else GPU | CPU package (Intel RAPL "Energy Meter" counter) + GPU draw |
+| Windows | `typeperf` | `nvidia-smi` | `typeperf` | system drive | GPU | CPU package (RAPL "Energy Meter" counter) + GPU |
 
-\* `brew install macmon` (sudo-less). Without it: `top`, `ioreg`, `vm_stat`, and no temp/W.
-Hover a row for details and what each number is measured from, including power split into CPU and GPU where the machine reports them. CPU+GPU is not wall power: board, RAM, drives, fans and PSU loss come on top.
+\* `brew install macmon` (sudo-less). Without it: `iostat`, `ioreg`, `vm_stat`, and no temp/W.
+Columns a machine can't fill (GPU, power, temperature) are left out. Hover a row for details,
+including power split into CPU and GPU. CPU+GPU is not wall power: board, RAM, drives, fans and
+PSU loss come on top. Windows counters are read by their English names: on a Windows in another
+language, those values stay empty.
+
+## Tests
+
+```sh
+node --test mods/machine-stats/*.test.mjs
+```
 
 ## Install
 
 ```sh
-./install.sh   # links both mods into ~/.config/herdr-app/mods and runs herdr-app check
+./install.sh   # copies both mods into ~/.config/herdr-app/mods and runs herdr-app check
 ```
 
 Then, in your layout (`~/.config/herdr-app/layouts/<name>.json`):
@@ -38,10 +59,10 @@ Then, in your layout (`~/.config/herdr-app/layouts/<name>.json`):
 1. Point the spaces block at the fork: `"content": { "mod": "spaces-sidebar-stats" }`.
 2. Add the collector anywhere, e.g. in the sidebar column:
    `{ "id": "machine-stats", "type": "block", "size": { "px": 0 }, "content": { "mod": "machine-stats", "props": { "headless": true } } }`
-3. Optional, under the root `options`, shown in Settings > Look:
-   - on/off: `"machine_stats": { "kind": "switch", "label": "Machine stats", "default": true }`
-   - refresh rate (seconds; wins over the `interval` prop, applies without a restart):
-     `"stats_interval": { "kind": "choice", "label": "Stats refresh", "default": "5", "choices": [{ "value": "2", "label": "2s" }, { "value": "5", "label": "5s" }, { "value": "10", "label": "10s" }, { "value": "30", "label": "30s" }] }`
+3. Under the root `options`, shown in Settings > Look:
+   - `"machine_stats": { "kind": "switch", "label": "Machine stats", "default": true, "set": { "off": { "machine-stats": { "hidden": true } } } }`
+     (the `set` also lets the layout load without this package, as Power Tools' Spotify Mini does)
+   - `"stats_interval": { "kind": "choice", "label": "Stats refresh", "default": "10", "choices": [{ "value": "10", "label": "10s" }, { "value": "30", "label": "30s" }, { "value": "60", "label": "60s" }] }`
 
 For another layout or skin without the fork, skip step 1 and give the `machine-stats` block a real
 size without `headless`: it draws all machines itself.

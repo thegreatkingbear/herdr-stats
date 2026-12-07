@@ -14,8 +14,10 @@ them from Herdr (https://herdr.dev), also licensed under the Apache License, Ver
   - main.js, menu.js and mod.json: the mod is renamed `spaces-sidebar-stats` (its own
     overlay, icon and palette command names).
   - main.js: a row of machine stats under each machine header, and at the top when only
-    this computer is shown, read from the `machine-stats` shared state.
+    this computer is shown (with a "This computer" label), read from the `machine-stats` shared state.
   - stats-row.js is added (a copy of mods/machine-stats/row.js).
   The other files are unmodified copies.
 
-mods/machine-stats/ and install.sh are original to this repository.
+mods/machine-stats/sh.js and mods/machine-stats/alias.js are unmodified copies of Power Tools'
+files of the same names (from spaces-sidebar). The rest of mods/machine-stats/ and install.sh
+are original to this repository.

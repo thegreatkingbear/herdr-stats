@@ -772,12 +772,21 @@ export default class Spaces extends View {
         || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
-    // Machine stats: off in the rail and when the layout's "machine_stats" option is off.
+    // Machine stats: a row under each machine header, from what the machine-stats mod publishes.
+    // None in the rail, with the layout's "machine_stats" option off, or before a machine's first read
+    // (so without the machine-stats package, nothing shows).
     const showStats = !collapsed && layoutOptions().machine_stats !== false;
-    const statsFor = m => showStats ? [statsRow(shared(STATS_KEY)?.machines?.[m ?? ""], t, { id: m ?? "local" })] : [];
+    const statsFor = m => {
+      const s = showStats ? shared(STATS_KEY)?.machines?.[m ?? ""] : null;
+      return s ? [statsRow(s, t, { id: m ?? "local", namesHidden: names.hidden() })] : [];
+    };
     if (!remote.length) {
       const all = this.section(top, t, collapsed);
-      const stats = statsFor(null);
+      // With only this computer there is no machine header: the row brings a label of its own, drawn as one.
+      const row = statsFor(null);
+      const stats = row.length ? [h_flex().id("machine-local-stats-label").h(26).flex_none().px(8).gap(7).items_center().text_size(11).text_color(t.dim)
+        .child(svg("mods/workspace-chrome/monitor.svg").size(13).flex_none())
+        .child(div().flex_1().truncate().child("This computer")), ...row] : [];
       if (loading(null) && !all.length) return [...stats, loadingRow(null)];
       const at = all.findIndex(p => p.reveal);
       this.activeAt = at >= 0 ? at + stats.length : -1;

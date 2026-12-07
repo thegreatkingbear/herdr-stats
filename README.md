@@ -42,6 +42,15 @@ including power split into CPU and GPU. CPU+GPU is not wall power: board, RAM, d
 PSU loss come on top. Windows counters are read by their English names: on a Windows in another
 language, those values stay empty.
 
+### Linux CPU power access
+
+On machines with a root-readable Intel RAPL package counter and sudo, click the **W** button in
+the machine's stats row. Herdr opens a tab on that machine for administrator authentication.
+After approval, the collector can read that single energy counter as the current account.
+The grant survives reboots. To revoke it, an administrator can remove
+`/etc/sudoers.d/herdr-rapl-<uid>`; the account can also remove its opt-in marker at
+`~/.config/herdr-stats/rapl-enabled` to stop those reads.
+
 ## Tests
 
 ```sh

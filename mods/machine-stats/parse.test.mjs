@@ -115,11 +115,14 @@ test("WIN_ONCE stops on a failed CIM query, so the call exits nonzero and is ask
 test("parseWinOnce", () => {
   assert.deepEqual(
     parseWinOnce("drive=c:\r\nram_total=68634124288\r\ncpu_name=Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz\r\ndisk_kind=SSD\r\nswap_total_mb=9728\r\n"),
-    { drive: "C:", ramTotal: 68634124288, cpuName: "Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz", diskKind: "SSD", swapTotal: 9728 * 2 ** 20 });
+    { drive: "C:", ramTotal: 68634124288, cpuName: "Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz", diskKind: "SSD", swapTotal: 9728 * 2 ** 20, kinds: {}, labels: {} });
   // A disk Windows can't classify, and no page file: no kind, no swap.
   assert.deepEqual(parseWinOnce("drive=C:\r\nram_total=1\r\ndisk_kind=Unspecified\r\nswap_total_mb=\r\n"),
-    { drive: "C:", ramTotal: 1, cpuName: null, diskKind: null, swapTotal: null });
-  assert.deepEqual(parseWinOnce(""), { drive: null, ramTotal: null, cpuName: null, diskKind: null, swapTotal: null });
+    { drive: "C:", ramTotal: 1, cpuName: null, diskKind: null, swapTotal: null, kinds: {}, labels: {} });
+  assert.deepEqual(parseWinOnce(""), { drive: null, ramTotal: null, cpuName: null, diskKind: null, swapTotal: null, kinds: {}, labels: {} });
+  // Each lettered drive's kind and label; an unnamed volume and an unknown kind are left out.
+  const o = parseWinOnce("drive=C:\r\nram_total=1\r\nkind_C=SSD\r\nkind_d=HDD\r\nkind_E=Unspecified\r\nlabel_C=\r\nlabel_D=Backup\r\n");
+  assert.deepEqual([o.kinds, o.labels], [{ "C:": "SSD", "D:": "HDD" }, { "D:": "Backup" }]);
 });
 
 const TYPEPERF = [
@@ -151,7 +154,7 @@ test("parseTypeperf without the Energy Meter counter (AMD, or a non-English Wind
 
 test("parseTypeperf on garbage", () => {
   assert.deepEqual(parseTypeperf("Error: No valid counters."), {
-    cpu: null, availBytes: null, diskFree: null, cpuW: null, cores: null, cpuMHz: null, diskFreeMB: null, pagingPct: null, uptime: null,
+    cpu: null, availBytes: null, diskFree: null, cpuW: null, cores: null, cpuMHz: null, diskFreeMB: null, pagingPct: null, uptime: null, drives: null,
   });
 });
 
@@ -276,4 +279,48 @@ test("shownKey follows the card's figures as coarsely as it draws them", () => {
   assert.equal(shownKey(base), shownKey(same));
   assert.notEqual(shownKey(base), shownKey(core));
   assert.notEqual(shownKey(base), shownKey(ram));
+});
+
+test("every local disk, the system one first, each with its kind", () => {
+  const s = parseSh([
+    "os=linux", "disk=70",
+    "vol=1922659820|625652956|HDD|/home/me/Storage/blue",
+    "vol=106910156|31269308|SSD|/",
+    "vol=1922659820|1748120324||/mnt/my disk|odd",
+    "vol=0|0|SSD|/empty", "",
+  ].join("\n"));
+  assert.deepEqual(s.more.disks.map((d) => [d.mount, d.kind, Math.round(d.total / 1024)]), [
+    ["/", "SSD", 106910156], ["/home/me/Storage/blue", "HDD", 1922659820], ["/mnt/my disk|odd", null, 1922659820],
+  ]);
+});
+
+test("the Linux script lists /dev disks once, without snaps or /boot", { skip: process.platform === "win32" }, () => {
+  const part = SH.match(/ {2}df -kP 2>\/dev\/null \| awk 'NR>1[\s\S]*?\n {2}done\n/)[0];
+  const df = [
+    "Filesystem 1024-blocks Used Available Capacity Mounted on",
+    "udev 3784832 0 3784832 0% /dev",
+    "/dev/sda2 106910156 70183904 31269308 70% /",
+    "/dev/loop10 93952 93952 0 100% /snap/gtk/1535",
+    "/dev/sda1 523248 6228 517020 2% /boot/efi",
+    "/dev/sdc1 1922659820 1199314808 625652956 66% /home/me/Storage/my blue",
+    "/dev/sda2 106910156 70183904 31269308 70% /var/bind",
+  ].join("\n");
+  const out = execFileSync("sh", ["-c", `df() { cat <<'EOF'\n${df}\nEOF\n}\n${part}`]).toString();
+  assert.deepEqual(out.trim().split("\n").map((l) => l.replace(/\|(SSD|HDD)?\|/, "|k|")), [
+    "vol=106910156|31269308|k|/", "vol=1922659820|625652956|k|/home/me/Storage/my blue",
+  ]);
+});
+
+test("Windows: every lettered drive, its size from free MB and % free, its kind and label", () => {
+  const text = [
+    '"(PDH-CSV 4.0)","\\\\W\\LogicalDisk(HarddiskVolume1)\\% Free Space","\\\\W\\LogicalDisk(D:)\\% Free Space","\\\\W\\LogicalDisk(C:)\\% Free Space","\\\\W\\LogicalDisk(_Total)\\% Free Space","\\\\W\\LogicalDisk(HarddiskVolume1)\\Free Megabytes","\\\\W\\LogicalDisk(D:)\\Free Megabytes","\\\\W\\LogicalDisk(C:)\\Free Megabytes","\\\\W\\LogicalDisk(_Total)\\Free Megabytes"',
+    '"12/09/2026 17:40:01.994","100","50","25","40","196","500000","100000","600196"',
+  ].join("\r\n");
+  const p = parseTypeperf(text, "C:");
+  assert.deepEqual([p.diskFree, p.diskFreeMB], [25, 100000]);
+  const once = { drive: "C:", ramTotal: 1, kinds: { "C:": "SSD", "D:": "HDD" }, labels: { "D:": "Backup" } };
+  const disks = windowsStats(p, parseNvidia(""), once).more.disks;
+  assert.deepEqual(disks.map((d) => [d.mount, d.label, d.kind, d.total / 2 ** 20, d.free / 2 ** 20]), [
+    ["C:", null, "SSD", 400000, 100000], ["D:", "Backup", "HDD", 1000000, 500000],
+  ]);
 });

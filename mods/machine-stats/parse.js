@@ -50,6 +50,18 @@ Darwin)
     sysctl -n vm.swapusage 2>/dev/null | awk '{t=$3; u=$6; sub("M", "", t); sub("M", "", u); if (t > 0) printf "swap_used_kb=%.0f\nswap_total_kb=%.0f\n", u*1024, t*1024}'
   fi
   disk "$vol"
+  # Every local volume: the data volume (shown as /) and each /dev disk under /Volumes. A volume
+  # in the data volume's container (Recovery, say) has its total and free, and is left out.
+  df -kP "$vol" /Volumes/* 2>/dev/null | awk -v data="$vol" 'NR>1 && $1 ~ /^\/dev\// && $6 != "/" && !seen[$2" "$4]++ {
+    m=$6; for (i=7; i<=NF; i++) m=m" "$i; if (m == data) m="/"; print $2"|"$4"|"m
+  }' | while IFS='|' read -r total free mount; do
+    k=
+    if [ "$full" = full ]; then
+      d=$mount; [ "$d" = / ] && d=$vol
+      k=$(diskutil info "$d" 2>/dev/null | awk -F': *' '/Solid State/{print ($2 ~ /Yes/) ? "SSD" : "HDD"; exit}')
+    fi
+    echo "vol=$total|$free|$k|$mount"
+  done
   ;;
 *)
   echo os=linux
@@ -94,6 +106,16 @@ Darwin)
   done
   milli zone_temp /sys/class/thermal/thermal_zone0/temp
   disk /
+  # Every local disk: /dev devices, no loop (snaps), nothing under /boot, each device once.
+  df -kP 2>/dev/null | awk 'NR>1 && $1 ~ /^\/dev\// && $1 !~ /^\/dev\/loop/ && $6 !~ /^\/boot(\/|$)/ && !seen[$1]++ {
+    m=$6; for (i=7; i<=NF; i++) m=m" "$i; print $1"|"$2"|"$4"|"m
+  }' | while IFS='|' read -r dev total free mount; do
+    b=$(basename "$(readlink -f "$dev" 2>/dev/null || echo "$dev")"); k=
+    for f in "/sys/class/block/$b/queue/rotational" "/sys/class/block/$b/../queue/rotational"; do
+      [ -r "$f" ] && { k=$(awk '{print ($1 == "1") ? "HDD" : "SSD"}' "$f"); break; }
+    done
+    echo "vol=$total|$free|$k|$mount"
+  done
   nv
   ;;
 esac
@@ -110,6 +132,9 @@ export const WIN_ONCE = [
   'Write-Output ("ram_total=" + (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory)',
   'try { Write-Output ("cpu_name=" + ((Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).Name).Trim()) } catch {}',
   'try { $n = (Get-Partition -DriveLetter $env:SystemDrive[0] -ErrorAction Stop).DiskNumber; Write-Output ("disk_kind=" + (Get-PhysicalDisk -ErrorAction Stop | Where-Object DeviceId -eq "$n" | Select-Object -First 1).MediaType) } catch {}',
+  // Each lettered drive's kind and label, for the card's disk list.
+  'try { $pd = @{}; Get-PhysicalDisk -ErrorAction Stop | ForEach-Object { $pd["$($_.DeviceId)"] = $_.MediaType }; Get-Partition -ErrorAction Stop | Where-Object DriveLetter | ForEach-Object { Write-Output ("kind_" + $_.DriveLetter + "=" + $pd["$($_.DiskNumber)"]) } } catch {}',
+  'try { Get-Volume -ErrorAction Stop | Where-Object DriveLetter | ForEach-Object { Write-Output ("label_" + $_.DriveLetter + "=" + $_.FileSystemLabel) } } catch {}',
   'try { Write-Output ("swap_total_mb=" + (Get-CimInstance Win32_PageFileUsage -ErrorAction Stop | Measure-Object AllocatedBaseSize -Sum).Sum) } catch {}',
 ].join("; ");
 
@@ -117,15 +142,16 @@ export const WIN_ONCE = [
 // PowerShell (~0.75 s, whose own start shows up in the CPU load and power it reads).
 // Counter names are the English ones: a Windows in another language names them otherwise, and
 // typeperf drops a counter it doesn't know, so those values stay null.
-export const winCounters = (drive) => [
+export const winCounters = () => [
   // Every core and the total: "(0,3)" is group 0, core 3; "(_Total)" is the whole CPU.
   "\\Processor Information(*)\\% Processor Utility",
   // The base clock, and the share of it the cores run at now (over 100 under turbo).
   "\\Processor Information(_Total)\\Processor Frequency",
   "\\Processor Information(_Total)\\% Processor Performance",
   "\\Memory\\Available Bytes",
-  `\\LogicalDisk(${drive})\\% Free Space`,
-  `\\LogicalDisk(${drive})\\Free Megabytes`,
+  // Every drive: the system drive for the row, every lettered one for the card.
+  "\\LogicalDisk(*)\\% Free Space",
+  "\\LogicalDisk(*)\\Free Megabytes",
   "\\Paging File(_Total)\\% Usage",
   "\\System\\System Up Time",
   // Intel RAPL, CPU package, in mW. No admin needed; absent on most AMD CPUs.
@@ -150,14 +176,20 @@ const kind = (v) => (/^(SSD|SCM)$/i.test(v ?? "") ? "SSD" : /^HDD$/i.test(v ?? "
  * What the hover card adds, all null when a machine can't tell it. Sizes are bytes, clocks MHz.
  * `cores` is each core's load (0..100) on Linux and Windows; on a Mac with macmon `clusters` has
  * the performance and efficiency cores instead: [{ label: "P", mhz, cores: [load...] }].
- * `gpuMem` is the GPU's share of a Mac's unified memory. `uptime` is in seconds.
+ * `gpuMem` is the GPU's share of a Mac's unified memory. `uptime` is in seconds. `disks` is every
+ * local disk, the system one first: [{ mount: "/" or "C:", label, kind: "SSD" | "HDD" | null, total, free }].
  */
 export const emptyMore = () => ({
   cpuName: null, cpuMHz: null, cores: null, clusters: null,
   gpuName: null, gpuMHz: null, vramUsed: null, vramTotal: null, gpuMem: null,
   ramUsed: null, ramTotal: null, swapUsed: null, swapTotal: null,
-  diskTotal: null, diskFree: null, diskKind: null, uptime: null,
+  diskTotal: null, diskFree: null, diskKind: null, disks: null, uptime: null,
 });
+
+// The system disk first, then by mount.
+const sortDisks = (disks, system) => (disks.length
+  ? disks.sort((a, b) => (a.mount === system ? -1 : b.mount === system ? 1 : a.mount.localeCompare(b.mount)))
+  : null);
 
 /** Power from its parts: [sum, what it counts], e.g. [85.2, "CPU+GPU"]; [null, null] with neither. */
 export function parts(cpuW, gpuW) {
@@ -178,9 +210,15 @@ export function osFromUname(text) {
 /** The SH script's answer. */
 export function parseSh(text) {
   const kv = {};
+  const vols = [];
   for (const line of String(text ?? "").split(/\r?\n/)) {
     const i = line.indexOf("=");
-    if (i > 0) kv[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    if (i <= 0) continue;
+    const key = line.slice(0, i).trim(), value = line.slice(i + 1).trim();
+    if (key !== "vol") { kv[key] = value; continue; }
+    // vol=<total kB>|<free kB>|<kind>|<mount>, the mount last since it can hold anything.
+    const [total, free, k, ...mount] = value.split("|");
+    if (num(total) > 0 && mount.length) vols.push({ mount: mount.join("|"), label: null, kind: kind(k), total: num(total) * KB, free: (num(free) ?? 0) * KB });
   }
   const out = {
     os: kv.os ?? null, cpu: clamp(num(kv.cpu)), gpu: clamp(num(kv.gpu)), ram: clamp(num(kv.ram)), disk: clamp(num(kv.disk)),
@@ -194,7 +232,7 @@ export function parseSh(text) {
     ramUsed: bytes(kv.ram_used_kb, KB), ramTotal: bytes(kv.ram_total_kb, KB),
     swapUsed: bytes(kv.swap_used_kb, KB), swapTotal: bytes(kv.swap_total_kb, KB),
     diskTotal: bytes(kv.disk_total_kb, KB), diskFree: bytes(kv.disk_free_kb, KB),
-    diskKind: kind(kv.disk_kind), uptime: num(kv.uptime),
+    diskKind: kind(kv.disk_kind), disks: sortDisks(vols, "/"), uptime: num(kv.uptime),
   };
   out.more = more;
   let temp = first([num(kv.cpu_temp), "CPU"], [num(kv.zone_temp), "CPU"], [num(kv.gpu_temp), "GPU"]);
@@ -229,7 +267,7 @@ export function parseSh(text) {
   return out;
 }
 
-/** WIN_ONCE's answer: { drive: "C:", ramTotal, cpuName, diskKind, swapTotal } (null for what's missing). */
+/** WIN_ONCE's answer: { drive: "C:", ramTotal, cpuName, diskKind, swapTotal, kinds, labels } (null for what's missing; kinds and labels by "D:"). */
 export function parseWinOnce(text) {
   const kv = {};
   for (const line of String(text ?? "").split(/\r?\n/)) {
@@ -237,7 +275,14 @@ export function parseWinOnce(text) {
     if (i > 0) kv[line.slice(0, i).trim()] = line.slice(i + 1).trim();
   }
   const drive = /^[A-Za-z]:$/.test(kv.drive ?? "") ? kv.drive.toUpperCase() : null;
-  return { drive, ramTotal: num(kv.ram_total), cpuName: name(kv.cpu_name), diskKind: kind(kv.disk_kind), swapTotal: bytes(kv.swap_total_mb, MB) };
+  // kind_D=HDD, label_D=Backup: each lettered drive's.
+  const kinds = {}, labels = {};
+  for (const [k, v] of Object.entries(kv)) {
+    const m = /^(kind|label)_([A-Za-z])$/.exec(k);
+    if (m && m[1] === "kind" && kind(v)) kinds[`${m[2].toUpperCase()}:`] = kind(v);
+    if (m && m[1] === "label" && name(v)) labels[`${m[2].toUpperCase()}:`] = name(v);
+  }
+  return { drive, ramTotal: num(kv.ram_total), cpuName: name(kv.cpu_name), diskKind: kind(kv.disk_kind), swapTotal: bytes(kv.swap_total_mb, MB), kinds, labels };
 }
 
 // One CSV line, quoted fields.
@@ -253,10 +298,10 @@ function csv(line) {
  * first data line holds the sample. Columns are matched by their counter's name, since typeperf
  * leaves out counters it doesn't know. Returns { cpu, availBytes, diskFree, cpuW }.
  */
-export function parseTypeperf(text) {
+export function parseTypeperf(text, drive = "C:") {
   const lines = String(text ?? "").split(/\r?\n/).filter((l) => l.startsWith('"'));
   const head = lines.findIndex((l) => l.startsWith('"(PDH-CSV'));
-  const none = { cpu: null, availBytes: null, diskFree: null, cpuW: null, cores: null, cpuMHz: null, diskFreeMB: null, pagingPct: null, uptime: null };
+  const none = { cpu: null, availBytes: null, diskFree: null, cpuW: null, cores: null, cpuMHz: null, diskFreeMB: null, pagingPct: null, uptime: null, drives: null };
   if (head < 0 || !lines[head + 1]) return none;
   const names = csv(lines[head]);
   const values = csv(lines[head + 1]);
@@ -272,16 +317,27 @@ export function parseTypeperf(text) {
     if (m && i > 0 && num(values[i]) != null) cores.push([+m[1], +m[2], clamp(num(values[i]))]);
   });
   cores.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  // Each lettered drive's % free and free MB ("HarddiskVolume5" and "_Total" are left out).
+  const drives = new Map();
+  names.forEach((n, i) => {
+    const m = /\\LogicalDisk\(([A-Za-z]:)\)\\(% Free Space|Free Megabytes)$/i.exec(n);
+    if (!m || i === 0 || num(values[i]) == null) return;
+    const d = drives.get(m[1].toUpperCase()) ?? {};
+    d[/%/.test(m[2]) ? "pct" : "mb"] = num(values[i]);
+    drives.set(m[1].toUpperCase(), d);
+  });
+  const sys = drives.get(String(drive).toUpperCase()) ?? {};
   const base = pick(/\\Processor Information\(_Total\)\\Processor Frequency$/i);
   const perf = pick(/\\Processor Information\(_Total\)\\% Processor Performance$/i);
   return {
     cpu: pick(/\\Processor Information\(_Total\)\\% Processor Utility$/i),
     availBytes: pick(/\\Memory\\Available Bytes$/i),
-    diskFree: pick(/\\LogicalDisk\([^)]*\)\\% Free Space$/i),
+    diskFree: sys.pct ?? null,
     cpuW: mW == null ? null : mW / 1000,
     cores: cores.length ? cores.map((c) => c[2]) : null,
     cpuMHz: base != null && perf != null ? (base * perf) / 100 : base,
-    diskFreeMB: pick(/\\LogicalDisk\([^)]*\)\\Free Megabytes$/i),
+    diskFreeMB: sys.mb ?? null,
+    drives: drives.size ? [...drives].map(([letter, d]) => ({ letter, pct: d.pct ?? null, mb: d.mb ?? null })) : null,
     pagingPct: pick(/\\Paging File\(_Total\)\\% Usage$/i),
     uptime: pick(/\\System\\System Up Time$/i),
   };
@@ -322,6 +378,10 @@ export function windowsStats(perf, nvidia, once) {
       diskFree: perf.diskFreeMB == null ? null : perf.diskFreeMB * MB,
       diskTotal: perf.diskFreeMB != null && perf.diskFree > 0 ? (perf.diskFreeMB * MB * 100) / perf.diskFree : null,
       diskKind: once?.diskKind ?? null, uptime: perf.uptime ?? null,
+      disks: sortDisks((perf.drives ?? []).filter((d) => d.mb != null && d.pct > 0).map((d) => ({
+        mount: d.letter, label: once?.labels?.[d.letter] ?? null, kind: once?.kinds?.[d.letter] ?? null,
+        total: (d.mb * MB * 100) / d.pct, free: d.mb * MB,
+      })), once?.drive ?? "C:"),
     },
   };
 }
@@ -349,5 +409,6 @@ function moreKey(m) {
     m.gpuName, d(m.gpuMHz, 100), d(m.vramUsed, 0.1 * 2 ** 30), d(m.vramTotal, 0.1 * 2 ** 30), d(m.gpuMem, 0.1 * 2 ** 30),
     d(m.ramUsed, 0.1 * 2 ** 30), d(m.ramTotal, 0.1 * 2 ** 30), d(m.swapUsed, 0.1 * 2 ** 30), d(m.swapTotal, 0.1 * 2 ** 30),
     d(m.diskTotal, 0.1 * 2 ** 30), d(m.diskFree, 0.1 * 2 ** 30), m.diskKind, d(m.uptime, 3600),
+    (m.disks ?? []).map((x) => `${x.mount}:${x.label ?? ""}:${x.kind ?? ""}:${d(x.total, 0.1 * 2 ** 30)}:${d(x.free, 0.1 * 2 ** 30)}`).join(","),
   ].join("/");
 }

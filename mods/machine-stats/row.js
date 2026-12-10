@@ -119,8 +119,12 @@ function section(label, t, lines) {
     .child(v_flex().flex_1().min_w(0).gap(1).children(lines.filter(Boolean)));
 }
 
-const usedOf = (used, total, t, free = total - used) =>
-  line(span(`${gb(used)} / ${gb(total)} GB`, t.foreground), span(`${gb(free)} free`, t.dim));
+// "18.2 / 63.9 GB  45.7 free", in TB from 1000 GB on (a 2 TB disk reads 1.79 / 1.79, not 1834).
+function usedOf(used, total, t, free = total - used) {
+  const tb = total >= 1000 * GiB;
+  const f = (b) => (tb ? (b / 2 ** 40).toFixed(2) : gb(b));
+  return line(span(`${f(used)} / ${f(total)} ${tb ? "TB" : "GB"}`, t.foreground), span(`${f(free)} free`, t.dim));
+}
 
 function card(s, t, { title, namesHidden }) {
   const m = s.more ?? {};
@@ -147,10 +151,20 @@ function card(s, t, { title, namesHidden }) {
     m.ramTotal != null && m.ramUsed != null && usedOf(m.ramUsed, m.ramTotal, t),
     m.swapTotal > 0 && m.swapUsed != null && line(span("swap", t.muted), span(`${gb(m.swapUsed)} / ${gb(m.swapTotal)} GB`, t.foreground)),
   ]);
-  const disk = section(diskLabel(s), t, [
-    meter(s.disk, s.error ? t.dim : t.foreground, t),
-    m.diskTotal != null && m.diskFree != null && usedOf(m.diskTotal - m.diskFree, m.diskTotal, t, m.diskFree),
-  ]);
+  // Every local disk when the machine lists them (the system one first, as the row's), else the
+  // system disk alone.
+  const ink = s.error ? t.dim : t.foreground;
+  const disk = m.disks?.length
+    ? section("DSK", t, m.disks.flatMap((d, i) => [
+      line(div().min_w(0).truncate().text_color(t.foreground).child(d.mount), d.label && span(d.label, t.muted), d.kind && span(d.kind, t.dim))
+        .when(i > 0, el => el.mt(4)),
+      meter(i === 0 && s.disk != null ? s.disk : (100 * (d.total - d.free)) / d.total, ink, t),
+      usedOf(d.total - d.free, d.total, t, d.free),
+    ]))
+    : section(diskLabel(s), t, [
+      meter(s.disk, ink, t),
+      m.diskTotal != null && m.diskFree != null && usedOf(m.diskTotal - m.diskFree, m.diskTotal, t, m.diskFree),
+    ]);
   const power = s.watts != null ? section("PWR", t, [line(
     span(`${int(s.watts)} W`, t.foreground), span(s.wattsFrom, t.dim),
     ...[["cpu", s.cpuW], ["gpu", s.gpuW]].filter(([, w]) => w != null).map(([n, w]) => span(`${n} ${int(w)}`, t.muted)))])

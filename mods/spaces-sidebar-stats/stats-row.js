@@ -70,11 +70,14 @@ function col(label, value, color, t) {
 }
 
 // The hover card: a terminal-style readout of the machine, in the theme's mono face on the
-// terminals' background. Load bars and per-core sparklines take the row's load colors.
+// terminals' background. Load bars and per-core bars take the row's load colors.
 const MONO = "Geist Mono";
 const CARD_W = 300;
 const BAR = 16;
-const SPARK = "▁▂▃▄▅▆▇█";
+// Per-core bars: each core a small box, filled from the bottom by its load, so an idle core is
+// still a visible empty box.
+const CORE_W = 5;
+const CORE_H = 14;
 const OS = { mac: "macOS", linux: "Linux", windows: "Windows" };
 
 const GiB = 2 ** 30;
@@ -100,8 +103,16 @@ function meter(v, color, t) {
     span(pct(v).padStart(4), color));
 }
 
-// One block per core, its height and color the core's load.
-const spark = (loads, t) => h_flex().flex_wrap().children(loads.map(v => span(SPARK[Math.min(7, Math.floor((v ?? 0) / 12.5))], load(v, t))));
+const coreBars = (loads, t) => h_flex().flex_wrap().gap(2).children(loads.map(v => {
+  const h = Math.round((Math.min(100, Math.max(0, v ?? 0)) / 100) * CORE_H);
+  return v_flex().flex_none().w(CORE_W).h(CORE_H).justify_end().rounded(1).bg(t.border)
+    .when(h > 0, el => el.child(div().w_full().h(h).rounded(1).bg(load(v, t))));
+}));
+
+// "Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz" -> "Intel Core i7-10700": the marks, "CPU" and the
+// base clock (the card shows the clock now) take room the name needs.
+const cpuLabel = (n) => n.replace(/\((R|TM|C)\)/gi, "").replace(/@.*$/, "").replace(/\s+\d+-Core Processor\s*$/i, "")
+  .replace(/\b(CPU|Processor)\b/gi, "").replace(/\s+/g, " ").trim() || n;
 
 function section(label, t, lines) {
   return h_flex().items_start().gap(8)
@@ -120,12 +131,12 @@ function card(s, t, { title, namesHidden }) {
   const rule = div().overflow_hidden().whitespace_nowrap().text_color(t.border).child("─".repeat(60));
 
   const cpu = section("CPU", t, [
-    m.cpuName && div().text_color(t.muted).truncate().child(m.cpuName),
+    m.cpuName && div().text_color(t.muted).truncate().child(cpuLabel(m.cpuName)),
     line(meter(s.cpu, c(s.cpu), t), m.cpuMHz != null && span(clock(m.cpuMHz), t.dim)),
-    ...(m.clusters ?? []).map(k => line(span(k.label, t.muted), spark(k.cores, t), k.mhz != null && span(clock(k.mhz), t.dim))),
-    m.cores?.length > 0 && spark(m.cores, t),
+    ...(m.clusters ?? []).map(k => line(span(`${k.label}-cores`, t.muted), coreBars(k.cores, t), k.mhz != null && span(clock(k.mhz), t.dim))),
+    m.cores?.length > 0 && h_flex().gap(6).items_center().child(span("cores", t.muted)).child(coreBars(m.cores, t)),
   ]);
-  const gpuName = m.gpuName ?? (s.os === "mac" && /^Apple/.test(m.cpuName ?? "") ? `${m.cpuName} GPU` : null);
+  const gpuName = m.gpuName ?? (s.os === "mac" && /^Apple/.test(m.cpuName ?? "") ? `${cpuLabel(m.cpuName)} GPU` : null);
   const gpu = (s.gpu != null || gpuName) && section("GPU", t, [
     gpuName && div().text_color(t.muted).truncate().child(gpuName),
     s.gpu != null && line(meter(s.gpu, c(s.gpu), t), m.gpuMHz != null && span(clock(m.gpuMHz), t.dim)),

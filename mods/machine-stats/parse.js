@@ -336,7 +336,7 @@ export function shownKey(s) {
   return [s.os, r(s.cpu), r(s.gpu), r(s.ram), r(s.disk), r(s.temp), s.tempFrom, r(s.watts), s.wattsFrom, r(s.cpuW), r(s.gpuW), s.raplLocked ? 1 : 0, s.error ? 1 : 0, moreKey(s.more)].join("|");
 }
 
-// The hover card's figures, as coarse as it draws them: a core's sparkline step (of 8), a clock
+// The hover card's figures, as coarse as it draws them: a core's bar in eighths, a clock
 // in 0.1 GHz, a size in 0.1 GB, the uptime in hours. Each change is one more write, so a busy
 // machine's card costs about one write per read.
 function moreKey(m) {

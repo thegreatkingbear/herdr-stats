@@ -31,7 +31,7 @@ import Naming from "./naming.js";
 import * as names from "./names.js";
 import { PALETTE, DEFAULT_COLOR, lettersOn, markFill } from "./colors.js";
 // Machine stats: the machine-stats mod collects, this draws its row under each machine header.
-import { statsRow, STATS_KEY } from "./stats-row.js";
+import { statsRow, currentStats, STATS_KEY } from "./stats-row.js";
 
 const MOD = "spaces-sidebar-stats";
 const machineOf = model.machineOf;
@@ -774,10 +774,11 @@ export default class Spaces extends View {
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     // Machine stats: a row under each machine header, from what the machine-stats mod publishes.
     // None in the rail, with the layout's "machine_stats" option off, or before a machine's first read
-    // (so without the machine-stats package, nothing shows).
+    // (so without the machine-stats package, nothing shows), nor from an old sample (stats-row.js,
+    // currentStats).
     const showStats = !collapsed && layoutOptions().machine_stats !== false;
     const statsFor = m => {
-      const s = showStats ? shared(STATS_KEY)?.machines?.[m ?? ""] : null;
+      const s = showStats ? currentStats(shared(STATS_KEY), m) : null;
       return s ? [statsRow(s, t, { machine: m ?? null, id: m ?? "local", namesHidden: names.hidden() })] : [];
     };
     if (!remote.length) {

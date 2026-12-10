@@ -24,6 +24,8 @@ macOS, Linux and Windows.
   a slow one holds no other row back, and one that keeps failing is asked less often (up to 5 min).
 - A machine's OS is decided once, then it gets only that OS's commands.
 - Shared state is written only when a number as drawn changes (every write redraws every mod).
+  The hover card's figures count too, as coarsely as it draws them, so a busy machine costs
+  about one write per read.
 - Per read: macOS with macmon ~0.07 s of CPU (without it, `iostat`/`ioreg`/`vm_stat`, ~0);
   Windows ~0.3 s (`typeperf`) + ~0.05 s (`nvidia-smi`), plus one PowerShell start per session
   for the RAM size and system drive; Linux a 1 s `/proc/stat` sample, ~0.
@@ -37,8 +39,22 @@ macOS, Linux and Windows.
 | Windows | `typeperf` | `nvidia-smi` | `typeperf` | system drive | GPU | CPU package (RAPL "Energy Meter" counter) + GPU |
 
 \* `brew install macmon` (sudo-less). Without it: `iostat`, `ioreg`, `vm_stat`, and no temp/W.
-Columns a machine can't fill (GPU, power, temperature) are left out. Hover a row for details,
-including power split into CPU and GPU. CPU+GPU is not wall power: board, RAM, drives, fans and
+Columns a machine can't fill (GPU, power, temperature) are left out. The SSD column says HDD when
+the disk spins.
+
+### The hover card
+
+Hover a row for a terminal-style card in the mono face: a load bar for each figure, and
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| CPU | chip name; P and E cores' clock and each core's load (macmon) | model, average clock, each core's load | model, clock now, each core's load |
+| GPU | GPU clock and its share of unified memory (macmon) | NVIDIA name, clock, VRAM used / total | the same |
+| RAM | used / total, free, swap | the same | the same, swap from the page file |
+| Disk | used / total, free, SSD or HDD (`diskutil`) | the same (`/sys/block/*/queue/rotational`) | the same (`Get-PhysicalDisk`) |
+
+with the uptime, power split into CPU and GPU, and the temperature's source. What doesn't change
+(the CPU's name, SSD or HDD) is asked on a machine's first read only. CPU+GPU is not wall power: board, RAM, drives, fans and
 PSU loss come on top. Windows counters are read by their English names: on a Windows in another
 language, those values stay empty.
 

@@ -14,7 +14,8 @@ import {
 const TIMEOUT = 15000;
 
 const run = (cmd, args, on) => exec(cmd, args, { on, timeout: TIMEOUT });
-const shell = (script, on) => (on ? run("sh", ["-c", script], on) : sh(["-c", script], { timeout: TIMEOUT }));
+// `args` become the script's $1...: "full" on a machine's first read (parse.js, SH).
+const shell = (script, on, args = []) => (on ? run("sh", ["-c", script, "sh", ...args], on) : sh(["-c", script, "sh", ...args], { timeout: TIMEOUT }));
 const ok = (r) => r && r.code === 0;
 
 /**
@@ -42,7 +43,7 @@ export async function detect(on) {
   // Not kept when it failed: the caller asks again later rather than keep a null RAM size.
   if (!ok(r)) throw new Error(`powershell: ${(r?.stderr || r?.stdout || "no answer").trim().slice(0, 150)}`);
   const once = parseWinOnce(r.stdout);
-  return { os, once: { drive: once.drive ?? "C:", ramTotal: once.ramTotal } };
+  return { os, once: { ...once, drive: once.drive ?? "C:" } };
 }
 
 /** One read of a machine whose `detect` answer is `info`. Throws when the machine doesn't answer. */
@@ -56,7 +57,12 @@ export async function read(on, info) {
     if (!ok(perf)) throw new Error(`typeperf exited ${perf.code}`);
     return windowsStats(parseTypeperf(perf.stdout), parseNvidia(ok(gpu) ? gpu.stdout : ""), info.once);
   }
-  const r = await shell(SH, on);
+  // The first good read also asks what doesn't change (the CPU's name, SSD or HDD), kept in
+  // `info.fixed` for the reads after it.
+  const r = await shell(SH, on, info.fixed ? [] : ["full"]);
   if (!r.stdout.includes("os=")) throw new Error(`stats script exited ${r.code}`);
-  return parseSh(r.stdout);
+  const s = parseSh(r.stdout);
+  if (!info.fixed) info.fixed = { cpuName: s.more.cpuName, diskKind: s.more.diskKind };
+  else Object.assign(s.more, info.fixed);
+  return s;
 }

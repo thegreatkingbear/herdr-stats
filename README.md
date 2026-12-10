@@ -51,10 +51,12 @@ Hover a row for a terminal-style card in the mono face: a load bar for each figu
 | CPU | chip name; P and E cores' clock and each core's load (macmon) | model, average clock, each core's load | model, clock now, each core's load |
 | GPU | GPU clock and its share of unified memory (macmon) | NVIDIA name, clock, VRAM used / total | the same |
 | RAM | used / total, free, swap | the same | the same, swap from the page file |
-| Disk | used / total, free, SSD or HDD (`diskutil`) | the same (`/sys/block/*/queue/rotational`) | the same (`Get-PhysicalDisk`) |
+| Disks | every local volume: used / total, free, SSD or HDD (`diskutil`) | every `/dev` disk but loops and `/boot`, SSD or HDD (`/sys/block/*/queue/rotational`) | every lettered drive, with its label, SSD or HDD (`Get-PhysicalDisk`) |
 
-with the uptime, power split into CPU and GPU, and the temperature's source. What doesn't change
-(the CPU's name, SSD or HDD) is asked on a machine's first read only. CPU+GPU is not wall power: board, RAM, drives, fans and
+with the uptime, power split into CPU and GPU, and the temperature's source. The row keeps the
+system disk; the card lists every disk, the system one first. What doesn't change (the CPU's
+name, SSD or HDD) is asked on a machine's first read only, so a disk plugged in later shows no
+kind on a Mac until the collector starts over. CPU+GPU is not wall power: board, RAM, drives, fans and
 PSU loss come on top. Windows counters are read by their English names: on a Windows in another
 language, those values stay empty.
 

@@ -50,19 +50,26 @@ export async function detect(on) {
 export async function read(on, info) {
   if (info.os === "windows") {
     const [perf, gpu] = await Promise.all([
-      run("typeperf", [...winCounters(info.once.drive), ...TYPEPERF_TAIL], on),
+      run("typeperf", [...winCounters(), ...TYPEPERF_TAIL], on),
       // No NVIDIA GPU (or no driver): no GPU column, no GPU power.
       run("nvidia-smi", NVIDIA_ARGS, on).catch(() => null),
     ]);
     if (!ok(perf)) throw new Error(`typeperf exited ${perf.code}`);
-    return windowsStats(parseTypeperf(perf.stdout), parseNvidia(ok(gpu) ? gpu.stdout : ""), info.once);
+    return windowsStats(parseTypeperf(perf.stdout, info.once.drive), parseNvidia(ok(gpu) ? gpu.stdout : ""), info.once);
   }
   // The first good read also asks what doesn't change (the CPU's name, SSD or HDD), kept in
   // `info.fixed` for the reads after it.
   const r = await shell(SH, on, info.fixed ? [] : ["full"]);
   if (!r.stdout.includes("os=")) throw new Error(`stats script exited ${r.code}`);
   const s = parseSh(r.stdout);
-  if (!info.fixed) info.fixed = { cpuName: s.more.cpuName, diskKind: s.more.diskKind };
-  else Object.assign(s.more, info.fixed);
+  // A Mac's disk kinds come from diskutil on the first read only: kept by mount. A disk plugged
+  // in later has no kind until the collector starts over.
+  if (!info.fixed) {
+    info.fixed = { cpuName: s.more.cpuName, diskKind: s.more.diskKind, kinds: Object.fromEntries((s.more.disks ?? []).map((d) => [d.mount, d.kind])) };
+  } else {
+    s.more.cpuName = info.fixed.cpuName;
+    s.more.diskKind = info.fixed.diskKind;
+    for (const d of s.more.disks ?? []) d.kind ??= info.fixed.kinds[d.mount] ?? null;
+  }
   return s;
 }

@@ -25,7 +25,9 @@ macOS, Linux and Windows.
 - A machine's OS is decided once, then it gets only that OS's commands.
 - Shared state is written only when a number as drawn changes (every write redraws every mod).
   The hover card's figures count too, as coarsely as it draws them, so a busy machine costs
-  about one write per read.
+  about one write per read. Besides, once a minute: figures carry when they were published, and
+  a row drops figures more than three minutes old. Shared state is saved with Herdr's, so an old
+  sample (the collector removed, or Herdr restarted) never shows as current.
 - Per read: macOS with macmon ~0.07 s of CPU (without it, `iostat`/`ioreg`/`vm_stat`, ~0);
   Windows ~0.3 s (`typeperf`) + ~0.05 s (`nvidia-smi`), plus one PowerShell start per session
   for the RAM size and system drive; Linux a 1 s `/proc/stat` sample, ~0.
@@ -35,11 +37,12 @@ macOS, Linux and Windows.
 | | CPU | GPU | RAM | SSD | Temp | W |
 |---|---|---|---|---|---|---|
 | macOS | macmon* | macmon* | macmon* | `df` data volume | macmon (CPU avg) | macmon (system) |
-| Linux | `/proc/stat` | `nvidia-smi` | `/proc/meminfo` | `df /` | hwmon / thermal zone, else GPU | RAPL + GPU |
+| Linux | `/proc/stat` | `nvidia-smi` | `/proc/meminfo` | `df /` | hwmon / thermal zone, else GPU | RAPL (if readable, below) + GPU |
 | Windows | `typeperf` | `nvidia-smi` | `typeperf` | system drive | GPU | CPU package (RAPL "Energy Meter" counter) + GPU |
 
 \* `brew install macmon` (sudo-less). Without it: `iostat`, `ioreg`, `vm_stat`, and no temp/W.
-Columns a machine can't fill (GPU, power, temperature) are left out. The SSD column says HDD when
+Columns a machine can't fill (GPU, power, temperature) are left out; a read that brought only some
+of CPU, RAM and disk shows `–` for the rest. The SSD column says HDD when
 the disk spins.
 
 ### The hover card
@@ -60,14 +63,27 @@ kind on a Mac until the collector starts over. CPU+GPU is not wall power: board,
 PSU loss come on top. Windows counters are read by their English names: on a Windows in another
 language, those values stay empty.
 
-### Linux CPU power access
+### Linux CPU power
 
-On machines with a root-readable Intel RAPL package counter and sudo, click the **W** button in
-the machine's stats row. Herdr opens a tab on that machine for administrator authentication.
-After approval, the collector can read that single energy counter as the current account.
-The grant survives reboots. To revoke it, an administrator can remove
-`/etc/sudoers.d/herdr-rapl-<uid>`; the account can also remove its opt-in marker at
-`~/.config/herdr-stats/rapl-enabled` to stop those reads.
+Linux reads CPU power from the Intel RAPL counter, `/sys/class/powercap/intel-rapl:0/energy_uj`.
+Most distributions let only root read it, since its readings can tell something about other
+workloads on the machine ([Intel's note](https://www.intel.com/content/www/us/en/developer/articles/technical/software-security-guidance/advisory-guidance/running-average-power-limit-energy-reporting.html)).
+The mod reads it only when the account already can, and asks for no rights of its own: without
+access, the row has no CPU power (a GPU's power still shows).
+
+To show CPU power anyway, an administrator of that machine can make the counter readable to
+every account, knowing the above. A udev rule keeps it so after reboots:
+
+```sh
+echo 'ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl:0", RUN+="/bin/chmod 0444 /sys%p/energy_uj"' \
+  | sudo tee /etc/udev/rules.d/90-rapl-read.rules
+sudo chmod 0444 /sys/class/powercap/intel-rapl:0/energy_uj   # now, without a reboot
+```
+
+To undo it, remove the rule and reboot (or `sudo chmod 0400` the counter).
+
+An earlier version offered a **W** button that installed a sudo rule instead. To remove what it
+left: `sudo rm /etc/sudoers.d/herdr-rapl-$(id -u)` and `rm ~/.config/herdr-stats/rapl-enabled`.
 
 ## Tests
 

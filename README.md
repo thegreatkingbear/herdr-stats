@@ -57,9 +57,11 @@ Hover a row for a terminal-style card in the mono face: a load bar for each figu
 | Disks | every local volume: used / total, free, SSD or HDD (`diskutil`) | every `/dev` disk but loops and `/boot`, SSD or HDD (`/sys/block/*/queue/rotational`) | every lettered drive, with its label, SSD or HDD (`Get-PhysicalDisk`) |
 
 with the uptime, power split into CPU and GPU, and the temperature's source. The row keeps the
-system disk; the card lists every disk, the system one first; while names are hidden, a disk in a home folder shows as `~/…`. What doesn't change (the CPU's
-name, SSD or HDD) is asked on a machine's first read only, so a disk plugged in later shows no
-kind on a Mac until the collector starts over. CPU+GPU is not wall power: board, RAM, drives, fans and
+system disk; the card lists every disk, the system one first (a full Windows drive too, its
+size from `Get-Volume`); while names are hidden, a disk in a home folder shows as `~/…`. The CPU's
+name is asked on a machine's first read only. SSD or HDD is read each time on Linux, on a Mac on
+the first read and again when a new volume shows up, and on Windows once per session (a drive
+added later has no kind until Herdr starts again). CPU+GPU is not wall power: board, RAM, drives, fans and
 PSU loss come on top. Windows counters are read by their English names: on a Windows in another
 language, those values stay empty.
 

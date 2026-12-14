@@ -30,7 +30,10 @@ macOS, Linux and Windows.
   sample (the collector removed, or Herdr restarted) never shows as current.
 - Per read: macOS with macmon ~0.07 s of CPU (without it, `iostat`/`ioreg`/`vm_stat`, ~0);
   Windows ~0.3 s (`typeperf`) + ~0.05 s (`nvidia-smi`), plus one PowerShell start per session
-  for the RAM size and system drive; Linux a 1 s `/proc/stat` sample, ~0.
+  for the RAM size, the system drive and the counters' names in the display language; Linux a
+  1 s `/proc/stat` sample, ~0.
+- What only the hover card needs and takes long to ask (a Windows machine's extras, below) is
+  asked in a task of its own, after the row has its figures: no read waits for it.
 
 ## Where the numbers come from
 
@@ -58,12 +61,36 @@ Hover a row for a terminal-style card in the mono face: a load bar for each figu
 
 with the uptime, power split into CPU and GPU, and the temperature's source. The row keeps the
 system disk; the card lists every disk, the system one first (a full Windows drive too, its
-size from `Get-Volume`); while names are hidden, a disk in a home folder shows as `~/…`. The CPU's
-name is asked on a machine's first read only. SSD or HDD is read each time on Linux, on a Mac on
-the first read and again when a new volume shows up, and on Windows once per session (a drive
-added later has no kind until Herdr starts again). CPU+GPU is not wall power: board, RAM, drives, fans and
-PSU loss come on top. Windows counters are read by their English names: on a Windows in another
-language, those values stay empty.
+size from `Get-Volume`). Only local disks are asked: a network share (NFS, SMB, CIFS) never is,
+so one that stops answering can't hold up the read (Linux: mounts from `/proc/mounts` whose
+source is a `/dev` device; macOS: local volumes under `/Volumes`). On a Mac, APFS volumes that
+share a container count as one disk. The CPU's name is asked once: on Linux and macOS with a
+machine's first read (and again when a new volume shows up), on Windows with the card's extras.
+SSD or HDD is read each time on Linux, on a Mac on the first read and again when a new volume
+shows up, and on Windows once per session (a drive added later has no kind until Herdr starts
+again). CPU+GPU is not wall power: board, RAM, drives, fans and PSU loss come on top.
+
+On Windows the card's extras (the CPU's name, each drive's kind, label and size, the page file's
+size) take a few seconds to ask (the Storage module alone 2.4 to 3.7 s), so they are a second
+PowerShell call of their own, right after a read, once the row has its first figures. No read
+waits for them: the card shows them from the read after they came, and a call that fails, takes
+too long or brings only some of them is tried again ten minutes on.
+
+Windows counters are asked by the names Windows gives them in its display language, which it
+tells once per session (`PdhAddEnglishCounter`, then `PdhGetCounterInfo`). typeperf writes its
+header in the OEM code page, so the same PowerShell call writes each name as typeperf will, and
+the header is matched against that. Tried on an English Windows (and an earlier version on a
+German one); other languages are covered by tests, not by a real machine. typeperf ends with an
+error when one counter has no data (`System Up Time` on a Windows VM): the rest of its sample
+is still read.
+
+While names are hidden, a connected machine's card is titled "remote" (this computer's stays
+"this computer"), and no name in a disk's path or label is drawn. What stays names no one: `/`, a
+Windows drive's letter, and a first folder every Unix has (`/mnt`, `/media`, `/home`,
+`/Volumes`…). A home folder with its account is `~`, the account leaves a Linux removable disk's
+`/media/<account>/<label>`, and every other part of a path, like a drive's label, is a made-up
+name: the same for the same name on one card, and never the same for two different ones. A
+failed read says no more than that it failed.
 
 ### Linux CPU power
 
@@ -90,8 +117,11 @@ left: `sudo rm /etc/sudoers.d/herdr-rapl-$(id -u)` and `rm ~/.config/herdr-stats
 ## Tests
 
 ```sh
-node --test mods/machine-stats/*.test.mjs
+node --test mods/*/*.test.mjs
 ```
+
+`tests/mod-view.mjs` runs a mod's view code in Node with a stand-in Herdr host (the
+spaces-sidebar-stats tests use it).
 
 ## Install
 

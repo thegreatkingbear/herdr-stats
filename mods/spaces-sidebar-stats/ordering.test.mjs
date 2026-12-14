@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { functionsFrom, view } from "../../../../docs/tests/mod-view.mjs";
+import { functionsFrom, view } from "../../tests/mod-view.mjs";
 
 function setup({ root, projects = {}, live, panes: paneList = () => [] }) {
   const source = name => new URL(name, import.meta.url);

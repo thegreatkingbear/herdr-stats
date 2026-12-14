@@ -6,6 +6,7 @@
 //   if (s) items.push(statsRow(s, theme(), { id: machine ?? "local", machine }));
 import { div } from "gpui-kit";
 import { v_flex, h_flex, HoverCard } from "gpui-base";
+import * as alias from "./alias.js";
 
 /** The shared-state key the collector publishes under: { machines: { [name, or "" here]: stats } }. */
 export const STATS_KEY = "machine-stats";
@@ -110,9 +111,57 @@ function usedOf(used, total, t, free = total - used) {
   return line(span(`${f(used)} / ${f(total)} ${tb ? "TB" : "GB"}`, t.foreground), span(`${f(free)} free`, t.dim));
 }
 
-// A mount in a home folder names its account ("/home/alice/Storage"): while names are hidden,
-// "~/Storage" instead.
-export const mountShown = (mount, namesHidden) => (namesHidden ? mount.replace(/^\/(home|Users)\/[^/]+(?=\/|$)/, "~") : mount);
+// While names are hidden, no name a disk's mount path or label holds is drawn: any part of a
+// path can be an account's, a client's or a project's ("/home/alice/Storage/blue",
+// "/mnt/client-name", "/Volumes/Alice Backup"). What stays is what names no one: "/", a Windows
+// drive's letter, and a first folder every Unix has (STANDARD: "/mnt", "/media", "/home"...).
+// A home folder with its account is "~", a removable disk's account goes
+// ("/media/<account>/<label>", "/run/media/<account>/<label>"), and every other part of the
+// path, like a label, is a made-up name from alias.js ("~/Archive/Clients", "/mnt/Prototypes").
+const STANDARD = new Set([
+  "bin", "boot", "dev", "etc", "home", "lib", "lib32", "lib64", "libx32", "media", "mnt", "opt", "proc",
+  "root", "run", "sbin", "srv", "sys", "tmp", "usr", "var", "Users", "Volumes",
+]);
+
+/**
+ * One card's made-up names: a name gets the same one wherever it comes on the card, and two
+ * different names never get the same one (as the sidebar's folders: alias.js, `folder()`), so
+ * "/mnt/a" and "/mnt/b" don't read alike. Given in the order asked: the same disks, the same names.
+ */
+export function madeUp() {
+  const made = new Map(), taken = new Set();
+  return (name) => {
+    if (!made.has(name)) {
+      // alias.js gives a name of spaces no name at all, and can give a name itself ("Hardware" is
+      // one of its folders, in any case): neither is drawn. The next free one instead.
+      const real = name.trim().toLowerCase(), avoid = new Set(taken);
+      let n = alias.folder(real ? name : `blank ${name.length}`, avoid);
+      while (n.toLowerCase() === real) {
+        avoid.add(n);
+        n = alias.folder(name, avoid);
+      }
+      taken.add(n);
+      made.set(name, n);
+    }
+    return made.get(name);
+  };
+}
+
+/** A disk's mount as drawn: itself, or while names are hidden with every name in it made up. */
+export function mountShown(mount, namesHidden, fake = madeUp()) {
+  if (!namesHidden || /^[A-Za-z]:$/.test(mount)) return mount;
+  // Not a path and not a drive letter: nothing of it is known to be no one's name.
+  if (!mount.startsWith("/")) return fake(mount);
+  let parts = mount.split("/").filter(Boolean), head = "";
+  if ((parts[0] === "home" || parts[0] === "Users") && parts.length > 1) { head = "~"; parts = parts.slice(2); }
+  else if (parts[0] === "media") { head = "/media"; parts = parts.slice(parts.length > 2 ? 2 : 1); }
+  else if (parts[0] === "run" && parts[1] === "media") { head = "/run/media"; parts = parts.slice(parts.length > 3 ? 3 : 2); }
+  else if (STANDARD.has(parts[0])) { head = `/${parts[0]}`; parts = parts.slice(1); }
+  return [head, ...parts.map(fake)].join("/") || "/";
+}
+
+/** A disk's label as drawn: itself, or a made-up name while names are hidden. */
+export const labelShown = (label, namesHidden, fake = madeUp()) => (label && namesHidden ? fake(label) : label);
 
 function card(s, t, { title, namesHidden }) {
   const m = s.more ?? {};
@@ -142,9 +191,12 @@ function card(s, t, { title, namesHidden }) {
   // Every local disk when the machine lists them (the system one first, as the row's), else the
   // system disk alone.
   const ink = s.error ? t.dim : t.foreground;
+  // One set of made-up names for the whole card: a name two disks share reads the same on both,
+  // and two names never read the same.
+  const fake = madeUp();
   const disk = m.disks?.length
     ? section("DSK", t, m.disks.flatMap((d, i) => [
-      line(div().min_w(0).truncate().text_color(t.foreground).child(mountShown(d.mount, namesHidden)), d.label && span(d.label, t.muted), d.kind && span(d.kind, t.dim))
+      line(div().min_w(0).truncate().text_color(t.foreground).child(mountShown(d.mount, namesHidden, fake)), d.label && span(labelShown(d.label, namesHidden, fake), t.muted), d.kind && span(d.kind, t.dim))
         .when(i > 0, el => el.mt(4)),
       meter(d.system && s.disk != null ? s.disk : (100 * (d.total - d.free)) / d.total, ink, t),
       usedOf(d.total - d.free, d.total, t, d.free),
@@ -196,6 +248,8 @@ export function statsRow(s, t, { id = "local", compact = false, px = 8, namesHid
       .when(s.temp != null, column => column.child(div().child(`${int(s.temp)}°`)))));
   // While names are hidden the card is titled by the OS's place, not the machine's name.
   const title = machine == null ? "this computer" : namesHidden ? "remote" : machine;
+  // flex_none: the card's own wrapper is what the spaces list holds, whose other children don't
+  // shrink; without it a list long enough to scroll squashes the row.
   return HoverCard.new(`stats-card-${id}`).anchor("top_left").open_delay(400).close_delay(150)
-    .trigger(row).content(card(s, t, { title, namesHidden }));
+    .flex_none().trigger(row).content(card(s, t, { title, namesHidden }));
 }

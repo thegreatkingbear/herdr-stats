@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { functionsFrom } from "../../../../docs/tests/mod-view.mjs";
+import { functionsFrom } from "../../tests/mod-view.mjs";
 
 const source = new URL("./stacks.js", import.meta.url);
 const dir = "/work/projects/aicontainer";

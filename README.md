@@ -90,8 +90,11 @@ left: `sudo rm /etc/sudoers.d/herdr-rapl-$(id -u)` and `rm ~/.config/herdr-stats
 ## Tests
 
 ```sh
-node --test mods/machine-stats/*.test.mjs
+node --test mods/*/*.test.mjs
 ```
+
+`tests/mod-view.mjs` runs a mod's view code in Node with a stand-in Herdr host (the
+spaces-sidebar-stats tests use it).
 
 ## Install
 

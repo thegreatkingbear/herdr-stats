@@ -16,7 +16,10 @@ them from Herdr (https://herdr.dev), also licensed under the Apache License, Ver
   - main.js: a row of machine stats under each machine header, and at the top when only
     this computer is shown (with a "This computer" label), read from the `machine-stats` shared state.
   - stats-row.js is added (a copy of mods/machine-stats/row.js).
+  - *.test.mjs: they import tests/mod-view.mjs from this repository's root.
   The other files are unmodified copies.
+
+tests/mod-view.mjs is an unmodified copy of Power Tools' docs/tests/mod-view.mjs.
 
 mods/machine-stats/sh.js and mods/machine-stats/alias.js are unmodified copies of Power Tools'
 files of the same names (from spaces-sidebar). The rest of mods/machine-stats/ and install.sh

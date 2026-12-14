@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { events, functionsFrom, view } from "../../../../docs/tests/mod-view.mjs";
+import { events, functionsFrom, view } from "../../tests/mod-view.mjs";
 
 test("a different space appearing first cannot claim the requested folder", async () => {
   const source = name => new URL(name, import.meta.url);

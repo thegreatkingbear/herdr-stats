@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { functionsFrom } from "../../../../docs/tests/mod-view.mjs";
+import { functionsFrom } from "../../tests/mod-view.mjs";
 
 const { spaceLocations } = functionsFrom(new URL("./main.js", import.meta.url), { model: {}, View: class {} }, ["spaceLocations"]);
 

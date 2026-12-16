@@ -4,6 +4,11 @@ Herdr app mods that show each machine's vitals (CPU, GPU, RAM, SSD, power, tempe
 sidebar, right under that machine's header. Works for this computer and every `hc machine` remote:
 macOS, Linux and Windows.
 
+> **Use [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools) instead.** Machine stats
+> and the detail card are part of it now, and its `spaces-sidebar` has moved well past the fork here
+> (nested folders, agents under their spaces, colors and icons). This repository no longer follows it.
+> What is only here: the two-line row and the terminal-style card that opens on hover.
+
 ## Mods
 
 - `mods/machine-stats`: the collector. It reads each machine through `exec(..., {on})` and
